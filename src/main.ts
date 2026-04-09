@@ -9,9 +9,10 @@ import { getActiveWindow, OSWindow, OSWindowPin, reloadAddon, shutdownAddon } fr
 import { detectInstances, getRsInstanceFromWnd, RsInstance, rsInstances, initRsInstanceTracking, stopRsInstanceTracking } from "./rsinstance";
 import { AppPermission, Bookmark, settings } from "./settings";
 import { boundMethod } from "autobind-decorator";
+import * as fs from "fs";
+// TODO: Migrate away from @electron/remote for better security isolation
 import * as remoteMain from "@electron/remote/main";
 import { initIpcApi } from "./ipcapi";
-import * as fs from "fs";
 import { execSync } from 'child_process';
 import { type AppUpdater } from 'electron-updater';
 
@@ -225,6 +226,8 @@ export class ManagedWindow {
 		}
 
 		this.window = new BrowserWindow({
+			// TODO: Enable contextIsolation and disable nodeIntegration.
+			// This will require migrating the Alt1 API to use contextBridge.
 			webPreferences: { nodeIntegration: true, contextIsolation: false, webviewTag: true },
 			frame: false,
 			width: posrect.width,
@@ -331,6 +334,7 @@ export function showSettings() {
 		return;
 	}
 	settingsWnd = new BrowserWindow({
+		// TODO: Harden security for settings window
 		webPreferences: { nodeIntegration: true, webviewTag: true, contextIsolation: false },
 	});
 	settingsWnd.loadFile(path.resolve(__dirname, "settings/index.html"));
