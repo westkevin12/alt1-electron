@@ -218,6 +218,15 @@ function getHostBrowserWindow(e: IpcMainEvent | IpcMainInvokeEvent) {
 }
 
 export function initIpcApi(ipcMain: IpcMain) {
+	ipcMain.on("registerappframe", (e, webviewId) => {
+		const hostId = getHostWebContentsId(e);
+		const wnd = getManagedAppWindow(hostId);
+		if (wnd) {
+			console.log(`[IPC] Registering app frame ${webviewId} for window ${hostId}`);
+			wnd.appFrameId = webviewId;
+		}
+	});
+
 	ipcMain.on("identifyapp", async (e, configurl) => {
 		try {
 			let url = sameDomainResolve(e.sender.getURL(), configurl);

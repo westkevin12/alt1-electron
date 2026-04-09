@@ -1,6 +1,7 @@
-import { app, BrowserWindow } from "electron";
 import * as electron from "electron";
+import { app, BrowserWindow } from "electron";
 import * as path from "path";
+import * as fs from "fs";
 import { delay } from "./lib";
 import { OSWindow, native, OSWindowPin, OSNullWindow } from "./native";
 import { OverlayCommand, imageDataFrom } from "./shared";
@@ -168,9 +169,13 @@ export class RsInstance extends TypedEmitter<RsInstanceEvents> {
 	}
 
 	emitAppEvent<T extends keyof Alt1EventType>(permission: AppPermission | "", type: T, event: Alt1EventType[T]) {
+		let count = 0;
 		for (let context of selectAppContexts(this, permission)) {
+			console.log(`[IPC] Broadcasting event ${type} to WebContents [${context.id}]`);
 			context.send("appevent", type, event);
+			count++;
 		}
+		return count;
 	}
 
 	@boundMethod
@@ -289,26 +294,98 @@ export class RsInstance extends TypedEmitter<RsInstanceEvents> {
 		}
 
 		const img = this.capture(captrect);
-		const res = readAnything(img, mousepos.x - captrect.x, mousepos.y - captrect.y);
-		if (res?.type == "text") {
-			let str = res.line.text;
-			console.log("text " + res.font + ": " + str);
-			//TODO grab these from c# alt1
 
-		} else if (res?.type == "rightclick") {
-			console.log("rightclick: " + res.line.text);
+		// Success Sweep: Try offsets -2 to +2 to account for coordinate drift
+		const offsets = [0, -1, 1, -2, 2];
+		let found = false;
+		let bestRes: any = null;
+
+		// 1. Initial Scan: Search for the menu corners first
+		let reader = new RightClickReader();
+		if (reader.find(new ImgRefData(img))) {
+			const pos = reader.pos!;
+			console.log(`[Zero-G] Menu detected at ${pos.x},${pos.y}. Shrinking focus...`);
+
+			// Physical Crop for Debugging (The "Small Image" fix)
+			try {
+				const menuImg = electron.nativeImage.createFromBuffer(Buffer.from(img.data), { width: img.width, height: img.height }).crop(pos);
+				fs.writeFileSync("/tmp/alt1_raw_capture.png", menuImg.toPNG());
+			} catch (e) {
+				console.error("Failed to crop/save menu debug image:", e);
+			}
+
+			// Snapped Scan: Read the actual hovered menu row
+			const menuRes = reader.read(img);
+			if (menuRes.hoveredText) {
+				found = true;
+				bestRes = { type: "text", line: menuRes.hoveredText };
+			}
 		}
-		else {
-			console.log("no text found under cursor")
+
+		if (!found) {
+			// 2. Elastic Deep Scan: Exhaustive vertical sweep to catch coordinate drift
+			console.log("[Zero-G] Initial scan failed. Starting Elastic Deep Scan...");
+			// Sweep from Y=100 to Y=550 in 15px steps (very dense)
+			for (let sy = 100; sy <= 550; sy += 15) {
+				const sweepRes = readAnything(img, 300, sy);
+				if (sweepRes) {
+					console.log(`[Elastic] Found text at Y=${sy}: ${sweepRes.line.text}`);
+					found = true;
+					bestRes = sweepRes;
+					break;
+				}
+			}
 		}
-		this.emitAppEvent("", "alt1pressed", {
-			eventName: "alt1pressed",
-			text: res?.line.text || "",
-			rsLinked: true,//event is no emited in new api if this is not true
-			x: mousepos.x, y: mousepos.y,
-			mouseAbs: mousescreen,
-			mouseRs: mousepos
-		});
+
+		if (found) {
+			const originalText = bestRes.line.text;
+			let text = originalText;
+			// Sanitize: remove "Examine " prefix for clean Wiki search
+			if (text.toLowerCase().startsWith("examine ")) {
+				text = text.slice(8);
+			}
+
+			const rawterm = originalText.replace(/^Examine /i, "");
+			const queryterm = encodeURIComponent(rawterm).replace(/'/g, "%27");
+			const wikiConfigUrl = "https://runeapps.org/apps/alt1/object/appconfig.json";
+			const isWikiOpen = managedWindows.find(w => w.appConfig.configUrl === wikiConfigUrl);
+			if (!isWikiOpen) {
+				const wikiApp = settings.bookmarks.find(b => b.configUrl === wikiConfigUrl);
+				if (wikiApp) {
+					const searchUrl = wikiApp.appUrl.replace(/\/$/, "") + "/?object=" + queryterm;
+					console.log(`[AutoWiki] Launching Wiki app via Query: ${searchUrl}`);
+					openApp({ ...wikiApp, appUrl: searchUrl }, this);
+				}
+			}
+
+			const sendEvent = (attempt: number) => {
+				const sentCount = this.emitAppEvent("", "alt1pressed", {
+					eventName: "alt1pressed",
+					text: rawterm,
+					originalText: originalText,
+					isExamine: true,
+					source: "rightclick",
+					rsLinked: true,
+					x: mousepos.x, y: mousepos.y,
+					mouseAbs: mousescreen,
+					mouseRs: mousepos
+				} as any);
+				if (sentCount === 0 && attempt < 5) {
+					console.log(`[AutoWiki] Target not ready yet (attempt ${attempt}), retrying in 500ms...`);
+					setTimeout(() => sendEvent(attempt + 1), 500);
+				}
+			};
+
+			sendEvent(1);
+		} else if (!found) {
+			console.log("no text found under cursor - dumping raw capture to /tmp/alt1_raw_capture.png");
+			try {
+				const rawImg = electron.nativeImage.createFromBuffer(Buffer.from(img.data), { width: img.width, height: img.height });
+				fs.writeFileSync("/tmp/alt1_raw_capture.png", rawImg.toPNG());
+			} catch (e) {
+				console.error("Failed to dump raw capture:", e);
+			}
+		}
 	}
 
 	overlayCommands(frameid: number, commands: OverlayCommand[]) {
@@ -326,7 +403,8 @@ export class RsInstance extends TypedEmitter<RsInstanceEvents> {
 				//resizable: false,
 				movable: false,
 				skipTaskbar: true,
-				focusable: false
+				focusable: false,
+				type: (process.platform === "linux" ? "normal" : undefined)
 			});
 
 			let pin: OSWindowPin = new OSWindowPin(browser, this.window, "cover");

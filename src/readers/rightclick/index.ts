@@ -18,10 +18,11 @@ export function mapRightclickColorSpace(src: ImageData, rect: RectLike) {
 		for (let dx = 0; dx < rect.width; dx++) {
 			let isrc = (dy + rect.y) * src.width * 4 + (dx + rect.x) * 4;
 			let idest = dy * dest.width * 4 + dx * 4;
+			// Broadened for Linux
 			let hoverdiff = Math.abs(srcdata[isrc + 0] - 40) + Math.abs(srcdata[isrc + 1] - 89) + Math.abs(srcdata[isrc + 2] - 112);
 			let bgdiff = Math.abs(srcdata[isrc + 0] - 10) + Math.abs(srcdata[isrc + 1] - 29) + Math.abs(srcdata[isrc + 2] - 38);
 			let blackdiff = srcdata[isrc + 0] + srcdata[isrc + 1] + srcdata[isrc + 2];
-			let col = (blackdiff <= 20 ? 0 : hoverdiff < 20 || bgdiff < 20 ? 128 : 255);
+			let col = (blackdiff <= 40 ? 0 : hoverdiff < 60 || bgdiff < 60 ? 128 : 255);
 			destdata[idest + 0] = col;
 			destdata[idest + 1] = col;
 			destdata[idest + 2] = col;
@@ -31,20 +32,63 @@ export function mapRightclickColorSpace(src: ImageData, rect: RectLike) {
 	return dest;
 }
 
+function fuzzyCompare(haystack: ImageData, hx: number, hy: number, needle: ImageData) {
+	if (hx < 0 || hy < 0 || hx + needle.width > haystack.width || hy + needle.height > haystack.height) return false;
+	for (let y = 0; y < needle.height; y++) {
+		for (let x = 0; x < needle.width; x++) {
+			let nidx = (y * needle.width + x) * 4;
+			if (needle.data[nidx + 3] < 50) continue; // Skip transparency
+			let hidx = ((hy + y) * haystack.width + (hx + x)) * 4;
+			let diff = Math.abs(haystack.data[hidx] - needle.data[nidx]) +
+				Math.abs(haystack.data[hidx + 1] - needle.data[nidx + 1]) +
+				Math.abs(haystack.data[hidx + 2] - needle.data[nidx + 2]);
+			if (diff > 150) return false; // Highly fuzzy for Linux X11 variations
+		}
+	}
+	return true;
+}
+
 export default class RightClickReader {
 	pos: RectLike | null = null;
-	find(img: ImgRef) {
-		let locs = img.findSubimage(imgs.topleft);
-		if (locs.length == 0) { return null; }
-		let topleft = locs[0];
-		let topright = img.findSubimage(imgs.topright, topleft.x, topleft.y, img.width - topleft.x, imgs.topright.height);
-		let botleft = img.findSubimage(imgs.botleft, topleft.x, topleft.y, imgs.botleft.width, img.height - topleft.y);
-		if (topright.length == 0 || botleft.length == 0) { return null; }
+	find(imgRef: ImgRef) {
+		const img = imgRef.toData();
+		// Manually sweep for the topleft corner
+		let topleft: { x: number, y: number } | null = null;
+		for (let y = 0; y < img.height - imgs.topleft.height; y++) {
+			for (let x = 0; x < img.width - imgs.topleft.width; x++) {
+				if (fuzzyCompare(img, x, y, imgs.topleft)) {
+					topleft = { x, y };
+					break;
+				}
+			}
+			if (topleft) break;
+		}
+		if (!topleft) return null;
+
+		// Scan for topright and botleft relative to topleft
+		let topright: { x: number, y: number } | null = null;
+		for (let x = topleft.x + 10; x < img.width - imgs.topright.width; x++) {
+			if (fuzzyCompare(img, x, topleft.y, imgs.topright)) {
+				topright = { x, y: topleft.y };
+				break;
+			}
+		}
+
+		let botleft: { x: number, y: number } | null = null;
+		for (let y = topleft.y + 10; y < img.height - imgs.botleft.height; y++) {
+			if (fuzzyCompare(img, topleft.x, y, imgs.botleft)) {
+				botleft = { x: topleft.x, y };
+				break;
+			}
+		}
+
+		if (!topright || !botleft) return null;
+
 		this.pos = {
 			x: topleft.x,
 			y: topleft.y - 1,
-			width: topright[0].x - topleft.x + 3,
-			height: botleft[0].y - topleft.y + 9
+			width: topright.x - topleft.x + 3,
+			height: botleft.y - topleft.y + 9
 		};
 		return this.pos;
 	}
@@ -58,8 +102,7 @@ export default class RightClickReader {
 		for (let a = 0; a < nlines; a++) {
 			let liney = line0y + lineheight * a;
 			let hoverlum = buf.getPixelValueSum(linex, liney);
-			if (hoverlum > 160) {
-				//TODO get better way to deal with color detection instead
+			if (hoverlum > 140) { // Slightly lower for Linux
 				let subbuf = mapRightclickColorSpace(buf, new Rect(linex, liney, this.pos.width - 6, 19));
 				hoveredText = OCR.readLine(subbuf, rightclickfont, [255, 255, 255], 0, 12, true);
 			}

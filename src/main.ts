@@ -37,6 +37,11 @@ app.on("browser-window-created", (e, wnd) => {
 	}
 });
 
+app.on("web-contents-created", (event, contents) => {
+	contents.on("console-message", (event, level, message, line, sourceId) => {
+		console.log(`[Universal Console] [${contents.id}] ${message} (at ${sourceId}:${line})`);
+	});
+});
 const originalCwd = process.cwd();
 
 if (!app.requestSingleInstanceLock()) { app.exit(); }
@@ -220,13 +225,7 @@ export class ManagedWindow {
 		}
 
 		this.window = new BrowserWindow({
-			webPreferences: {
-				nodeIntegration: true,
-				webviewTag: true,
-				contextIsolation: false,
-				nodeIntegrationInSubFrames: false,
-				nodeIntegrationInWorker: false
-			},
+			webPreferences: { nodeIntegration: true, contextIsolation: false, webviewTag: true },
 			frame: false,
 			width: posrect.width,
 			height: posrect.height,
@@ -237,6 +236,7 @@ export class ManagedWindow {
 			minimizable: false,
 			maximizable: false,
 			show: false,
+			type: (process.platform === "linux" ? "normal" : undefined)
 		});
 		remoteMain.enable(this.window.webContents);
 		// this.window.webContents.openDevTools({ mode: "detach" });
@@ -436,4 +436,3 @@ export function fixTooltip() {
 		tooltipWindow.close();
 	}
 }
-

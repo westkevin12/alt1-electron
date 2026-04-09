@@ -110,6 +110,23 @@ JSRectangle OSWindow::GetClientBounds()
 	auto y = translation->dst_y;
 	auto w = geometry->width;
 	auto h = geometry->height;
+
+	// Account for window decorations (title bars)
+	const auto cookieFrame = xcb_get_property(connection, 0, this->handle,
+		ewmhConnection._NET_FRAME_EXTENTS, XCB_ATOM_CARDINAL, 0, 4);
+	xcb_get_property_reply_t *replyFrame = xcb_get_property_reply(connection, cookieFrame, NULL);
+
+	if (replyFrame && xcb_get_property_value_length(replyFrame) >= 16) {
+		uint32_t *extents = (uint32_t *)xcb_get_property_value(replyFrame);
+		// left, right, top, bottom
+		x += extents[0];
+		y += extents[2];
+		w -= (extents[0] + extents[1]);
+		h -= (extents[2] + extents[3]);
+	}
+	if (replyFrame)
+		free(replyFrame);
+
 	free(geometry);
 	free(translation);
 	return JSRectangle(x, y, w, h);
@@ -295,10 +312,10 @@ bool IsRsWindowProperties(std::string title, std::string classname)
 bool IsRsWindow(const xcb_window_t window)
 {
 	ensureConnection();
-	const auto cookieClass =
-		xcb_get_property(connection, 0, window, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 0, 64);
 	const auto cookieTitle = xcb_get_property_unchecked(
 		connection, 0, window, XCB_ATOM_WM_NAME, XCB_ATOM_STRING, 0, 64);
+	const auto cookieClass = xcb_get_property_unchecked(
+		connection, 0, window, XCB_ATOM_WM_CLASS, XCB_ATOM_STRING, 0, 64);
 	const auto cookieTransient = xcb_get_property(
 		connection, 0, window, XCB_ATOM_WM_TRANSIENT_FOR, XCB_ATOM_WINDOW, 0, 64);
 	std::unique_ptr<xcb_get_property_reply_t, decltype(&free)> replyClass{
@@ -324,16 +341,18 @@ bool IsRsWindow(const xcb_window_t window)
 			std::unique_ptr<xcb_get_property_reply_t, decltype(&free)> replyTransient{
 				xcb_get_property_reply(connection, cookieTransient, NULL), &free
 			};
-			if (IsViewable(window) && IsRsWindowProperties(str_title, classname) &&
-				!HasLockedSize(window)) {
-				if (replyTransient &&
-					xcb_get_property_value_length(replyTransient.get()) == 0) {
-					std::cout << "Found correct RuneScape window: " << str_title
-						  << std::endl;
+			if (IsViewable(window)) {
+				// Perfect match: Title and Class match
+				if (IsRsWindowProperties(str_title, classname) && !HasLockedSize(window)) {
+					if (replyTransient && xcb_get_property_value_length(replyTransient.get()) == 0) {
+						std::cout << "Found top-level RuneScape window: " << str_title << " [" << window << "]" << std::endl;
+						return true;
+					}
+				}
+				// Sub-window match: No title, but inside a RuneScape frame
+				if (str_title.empty() && classname == "RuneScape" && !HasLockedSize(window)) {
+					std::cout << "Found potential RuneScape client sub-window [" << window << "]" << std::endl;
 					return true;
-				} else {
-					std::cout << "NonTransient window found: " << str_title
-						  << std::endl;
 				}
 			}
 		}
@@ -411,9 +430,22 @@ void OSCaptureMulti(OSWindow wnd, CaptureMode mode, vector<CaptureRect> rects, N
 
 	XShmCapture acquirer(connection, pixId);
 
+	// Detect frame offset once
+	uint32_t topOffset = 0;
+	uint32_t leftOffset = 0;
+	const auto cookieFrame = xcb_get_property(connection, 0, wnd.handle,
+		ewmhConnection._NET_FRAME_EXTENTS, XCB_ATOM_CARDINAL, 0, 4);
+	xcb_get_property_reply_t *replyFrame = xcb_get_property_reply(connection, cookieFrame, NULL);
+	if (replyFrame && xcb_get_property_value_length(replyFrame) >= 16) {
+		uint32_t *extents = (uint32_t *)xcb_get_property_value(replyFrame);
+		leftOffset = extents[0];
+		topOffset = extents[2];
+	}
+	if (replyFrame) free(replyFrame);
+
 	for (CaptureRect &rect : rects) {
-		acquirer.copy(reinterpret_cast<char *>(rect.data), rect.size, rect.rect.x,
-			rect.rect.y, rect.rect.width, rect.rect.height);
+		acquirer.copy(reinterpret_cast<char *>(rect.data), rect.size, rect.rect.x + leftOffset,
+			rect.rect.y + topOffset, rect.rect.width, rect.rect.height);
 	}
 
 	free(reply);

@@ -17,16 +17,16 @@ XShmCapture::XShmCapture(xcb_connection_t *c, xcb_drawable_t d)
 		xcb_get_geometry_reply(c, cookie, NULL), &free
 	};
 	if (!geometry) {
-		throw new std::runtime_error("Unable to get image size");
+		throw std::runtime_error("Unable to get image size");
 	}
 
 	this->shmId = shmget(IPC_PRIVATE, geometry->width * geometry->height * 4, IPC_CREAT | 0600);
 	if (this->shmId == -1) {
-		throw new std::runtime_error("Fail to allocate SHM");
+		throw std::runtime_error("Fail to allocate SHM");
 	}
 	this->shm = reinterpret_cast<char *>(shmat(this->shmId, NULL, SHM_RDONLY));
 	if (this->shm == (char *)-1) {
-		throw new std::runtime_error("Cannot attach to SHM");
+		throw std::runtime_error("Cannot attach to SHM");
 	}
 
 	this->shmSeg = reinterpret_cast<xcb_shm_seg_t>(xcb_generate_id(c));
@@ -38,7 +38,7 @@ XShmCapture::XShmCapture(xcb_connection_t *c, xcb_drawable_t d)
 		xcb_shm_get_image_reply(c, imageCookie, NULL), &free
 	};
 	if (!getImageReply) {
-		throw new std::runtime_error("Fail to fetch image");
+		throw std::runtime_error("Fail to fetch image");
 	}
 }
 
@@ -53,7 +53,7 @@ void XShmCapture::copy(char *target, size_t maxLength, int x, int y, int w, int 
 {
 	size_t expectedSize = w * h * 4;
 	if (expectedSize > maxLength) {
-		throw new std::invalid_argument("Insufficient buffer size");
+		throw std::invalid_argument("Insufficient buffer size");
 	}
 
 	size_t targetPos = 0;
@@ -62,15 +62,15 @@ void XShmCapture::copy(char *target, size_t maxLength, int x, int y, int w, int 
 			if (col >= 0 && row >= 0 && col < this->geometry->width &&
 				row < this->geometry->height) {
 				int pos = ((row * this->geometry->width) + col) * 4;
-				target[targetPos++] = this->shm[pos + 2];
-				target[targetPos++] = this->shm[pos + 1];
-				target[targetPos++] = this->shm[pos];
-				target[targetPos++] = 0xFF;   // alpha
+				target[targetPos++] = this->shm[pos];     // Red
+				target[targetPos++] = this->shm[pos + 1]; // Green
+				target[targetPos++] = this->shm[pos + 2]; // Blue
+				target[targetPos++] = (char)255;   // Alpha
 			} else {
 				target[targetPos++] = 0;
 				target[targetPos++] = 0;
 				target[targetPos++] = 0;
-				target[targetPos++] = 0xFF;
+				target[targetPos++] = (char)255;
 			}
 		}
 	}

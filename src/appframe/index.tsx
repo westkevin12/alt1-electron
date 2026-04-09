@@ -4,6 +4,7 @@ import { useState, useLayoutEffect, useRef } from "react";
 import { render } from "react-dom";
 import { ipcRenderer, WebContents } from "electron";
 import * as remote from "@electron/remote";
+import * as path from "path";
 import type { RectLike } from "alt1";
 import classnames from "classnames";
 
@@ -31,7 +32,8 @@ function AppFrame(p: {}) {
 	useLayoutEffect(() => {
 		let view = document.createElement("webview");
 		view.className = "appframe";
-		view.preload = new URL("./alt1api.bundle.js", window.location.href).href;
+		// Hardcode absolute path for Linux preload stability
+		view.preload = `file://${path.resolve(__dirname, "alt1api.bundle.js")}`;
 		view.allowpopups = true;
 		view.nodeintegration = false;
 		view.nodeintegrationinsubframes = false;
@@ -41,8 +43,19 @@ function AppFrame(p: {}) {
 		gridel.current!.appendChild(view);
 		view.addEventListener("dom-ready", () => {
 			//TODO is there a better way to get a ref to the frame?
-			thiswindow.appFrameId = view.getWebContentsId();
-			appcontents = remote.webContents.fromId(appview!.getWebContentsId()) ?? null;
+			const webviewId = view.getWebContentsId();
+			thiswindow.appFrameId = webviewId;
+			ipcRenderer.send("registerappframe", webviewId);
+			appcontents = remote.webContents.fromId(webviewId) ?? null;
+		});
+
+		// Forward console messages to the terminal for debugging
+		view.addEventListener("console-message", (e) => {
+			console.log(`[AppFrame Console] ${thiswindow.appConfig.appName}: ${e.message}`);
+		});
+
+		view.addEventListener("did-fail-load", (e) => {
+			console.error(`[AppFrame] Failed to load ${thiswindow.appConfig.appName}: ${e.errorDescription} (${e.errorCode})`);
 		});
 
 		appview = view;
