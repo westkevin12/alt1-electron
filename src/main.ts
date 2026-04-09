@@ -348,12 +348,16 @@ export function* selectAppContexts(rsinstance: RsInstance | null, permission: Ap
 		if (rsinstance && rsinstance != wnd.rsClient) { continue; }
 		//TODO move this to method on appconfig instead
 		if (permission && !wnd.appConfig.permissions.includes(permission)) { continue; }
-		if (wnd.appFrameId == -1) { continue; }
+		if (wnd.appFrameId == -1) { 
+			console.log(`[IPC] Context [${wnd.appConfig.appName}] has no appFrameId yet, skipping.`);
+			continue; 
+		}
 		let webcontent = electron.webContents.fromId(wnd.appFrameId);
 		if (!webcontent) {
-			console.log("webcontent empty, this should not be possible");
+			console.log(`[IPC] Context [${wnd.appConfig.appName}] has appFrameId ${wnd.appFrameId} but WebContents was not found.`);
 			continue;
 		}
+		console.log(`[IPC] Targeting context [${wnd.appConfig.appName}] with appFrameId ${wnd.appFrameId}`);
 		yield webcontent;
 	}
 }

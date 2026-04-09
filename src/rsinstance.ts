@@ -325,15 +325,27 @@ export class RsInstance extends TypedEmitter<RsInstanceEvents> {
 		if (!found) {
 			// 2. Elastic Deep Scan: Exhaustive vertical sweep to catch coordinate drift
 			console.log("[Zero-G] Initial scan failed. Starting Elastic Deep Scan...");
-			// Sweep from Y=100 to Y=550 in 15px steps (very dense)
-			for (let sy = 100; sy <= 550; sy += 15) {
-				const sweepRes = readAnything(img, 300, sy);
-				if (sweepRes) {
-					console.log(`[Elastic] Found text at Y=${sy}: ${sweepRes.line.text}`);
-					found = true;
-					bestRes = sweepRes;
-					break;
+			
+			const imgMouseX = mousepos.x - captrect.x;
+			const imgMouseY = mousepos.y - captrect.y;
+
+			// Horizontal drift correction for snapped menus
+			const xOffsets = [0, -20, -40, 20]; 
+			for (let ox of xOffsets) {
+				for (let sy = -50; sy <= 300; sy += 15) {
+					const px = imgMouseX + ox;
+					const py = imgMouseY + sy;
+					if (px < 0 || px >= img.width || py < 0 || py >= img.height) continue;
+
+					const sweepRes = readAnything(img, px, py);
+					if (sweepRes) {
+						console.log(`[Elastic] Found text at offset X=${ox}, Y=${sy}: ${sweepRes.line.text}`);
+						found = true;
+						bestRes = sweepRes;
+						break;
+					}
 				}
+				if (found) break;
 			}
 		}
 
@@ -370,6 +382,9 @@ export class RsInstance extends TypedEmitter<RsInstanceEvents> {
 					mouseAbs: mousescreen,
 					mouseRs: mousepos
 				} as any);
+
+				console.log(`[Zero-G] Broadcasted alt1pressed to ${sentCount} apps (attempt ${attempt})`);
+
 				if (sentCount === 0 && attempt < 5) {
 					console.log(`[AutoWiki] Target not ready yet (attempt ${attempt}), retrying in 500ms...`);
 					setTimeout(() => sendEvent(attempt + 1), 500);

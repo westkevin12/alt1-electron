@@ -222,8 +222,10 @@ export function initIpcApi(ipcMain: IpcMain) {
 		const hostId = getHostWebContentsId(e);
 		const wnd = getManagedAppWindow(hostId);
 		if (wnd) {
-			console.log(`[IPC] Registering app frame ${webviewId} for window ${hostId}`);
+			console.log(`[IPC] Registering app frame ${webviewId} for window ${hostId} (${wnd.appConfig.appName})`);
 			wnd.appFrameId = webviewId;
+		} else {
+			console.log(`[IPC] WARNING: Received registerappframe for unknown hostId ${hostId}`);
 		}
 	});
 

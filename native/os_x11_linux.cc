@@ -118,6 +118,7 @@ JSRectangle OSWindow::GetClientBounds()
 
 	if (replyFrame && xcb_get_property_value_length(replyFrame) >= 16) {
 		uint32_t *extents = (uint32_t *)xcb_get_property_value(replyFrame);
+		std::cout << "[DEBUG] Frame Extents - L: " << extents[0] << " T: " << extents[2] << std::endl;
 		// left, right, top, bottom
 		x += extents[0];
 		y += extents[2];
@@ -438,7 +439,8 @@ void OSCaptureMulti(OSWindow wnd, CaptureMode mode, vector<CaptureRect> rects, N
 	xcb_get_property_reply_t *replyFrame = xcb_get_property_reply(connection, cookieFrame, NULL);
 	if (replyFrame && xcb_get_property_value_length(replyFrame) >= 16) {
 		uint32_t *extents = (uint32_t *)xcb_get_property_value(replyFrame);
-		leftOffset = extents[0];
+		std::cout << "[DEBUG] OSCaptureMulti Frame Extents - L: " << extents[0] << " T: " << extents[2] << std::endl;
+		leftOffset = extents[0] > 0 ? extents[0] - 1 : 0; // 1px guard band
 		topOffset = extents[2];
 	}
 	if (replyFrame) free(replyFrame);

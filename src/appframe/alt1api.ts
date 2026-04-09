@@ -318,13 +318,43 @@ ipcRenderer.on("appevent", <T extends keyof alt1types.Alt1EventType>(e, type: T,
 			// Nuclear Fallback: If no handlers are listening, this app is likely broken or waiting.
 			// Force-feed the DOM if it looks like a Wiki search page.
 			if (type == "alt1pressed" && handlers.length === 0) {
-				console.log("[Alt1API Preload] Fallback: Brute-forcing DOM search for: ", (appevent as any).text);
-				const searchInput = document.querySelector('input#search, input[name="search"], input[placeholder*="search"i], .searchbox input') as HTMLInputElement;
+				const searchTerm = (appevent as any).text;
+				console.log("[Alt1API Preload] Fallback: Brute-forcing DOM search for: ", searchTerm);
+
+				// Zero-Reload Strategy: Call the native RuneApps search function if it exists
+				if (typeof (window as any).loadobject === "function") {
+					console.log("[Alt1API Preload] Fallback: Found loadobject(), calling directly.");
+					(window as any).loadobject(searchTerm);
+					return;
+				}
+				
+				// Standard RS Wiki and general search box selectors
+				const selectors = [
+					'input#nameinput',   // RuneApps Wiki
+					'input#search',
+					'input#searchInput', // Official RS Wiki selector
+					'input[name="search"]',
+					'input[placeholder*="search"i]',
+					'.searchbox input',
+					'#search-input'
+				];
+				
+				let searchInput: HTMLInputElement | null = null;
+				for (const selector of selectors) {
+					searchInput = document.querySelector(selector) as HTMLInputElement;
+					if (searchInput) break;
+				}
+
 				if (searchInput) {
-					searchInput.value = (appevent as any).text;
+					searchInput.value = searchTerm;
 					searchInput.dispatchEvent(new Event('input', { bubbles: true }));
 					searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
-					console.log("[Alt1API Preload] Fallback: Enter triggered on ", searchInput);
+					console.log("[Alt1API Preload] Fallback: Enter triggered on observed input");
+				} else if (window.location.host.includes("runescape.wiki")) {
+					// Hard Fallback: If on a wiki but no input found, navigate directly
+					console.log("[Alt1API Preload] Fallback: No input found on Wiki, navigating directly...");
+					const query = encodeURIComponent(searchTerm).replace(/'/g, "%27");
+					window.location.href = `https://runescape.wiki/w/Special:Search?search=${query}`;
 				}
 			}
 		} else {

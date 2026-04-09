@@ -22,7 +22,7 @@ export function mapRightclickColorSpace(src: ImageData, rect: RectLike) {
 			let hoverdiff = Math.abs(srcdata[isrc + 0] - 40) + Math.abs(srcdata[isrc + 1] - 89) + Math.abs(srcdata[isrc + 2] - 112);
 			let bgdiff = Math.abs(srcdata[isrc + 0] - 10) + Math.abs(srcdata[isrc + 1] - 29) + Math.abs(srcdata[isrc + 2] - 38);
 			let blackdiff = srcdata[isrc + 0] + srcdata[isrc + 1] + srcdata[isrc + 2];
-			let col = (blackdiff <= 40 ? 0 : hoverdiff < 60 || bgdiff < 60 ? 128 : 255);
+			let col = (blackdiff <= 50 ? 0 : hoverdiff < 60 || bgdiff < 60 ? 128 : 255);
 			destdata[idest + 0] = col;
 			destdata[idest + 1] = col;
 			destdata[idest + 2] = col;
@@ -82,7 +82,18 @@ export default class RightClickReader {
 			}
 		}
 
-		if (!topright || !botleft) return null;
+		if (!topright && !botleft) return null;
+
+		if (!topright) {
+			console.log("[Zero-G] Menu snapped? Using estimated width.");
+			// Determine dynamic width by assuming a standard menu width
+			topright = { x: topleft.x + 500, y: topleft.y };
+		}
+
+		if (!botleft) {
+			console.log("[Zero-G] Menu snapped? Using estimated height.");
+			botleft = { x: topleft.x, y: topleft.y + 400 };
+		}
 
 		this.pos = {
 			x: topleft.x,
